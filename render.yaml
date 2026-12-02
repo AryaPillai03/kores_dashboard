@@ -1,0 +1,50 @@
+databases:
+  - name: kores-postgres
+    plan: 0.1c-256mb
+    databaseName: kores_db
+    user: kores_user
+
+services:
+  - type: web
+    name: kores-api
+    runtime: node
+    plan: 0.5c-512mb
+    region: oregon
+    buildCommand: cd kores-backend && npm ci && npx prisma generate && npm run db:deploy
+    preDeployCommand: cd kores-backend && npm run db:seed
+    startCommand: cd kores-backend && npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.16.0
+      - key: DATABASE_URL
+        fromDatabase:
+          name: kores-postgres
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 8h
+      - key: CLIENT_ORIGIN
+        fromService:
+          type: web
+          name: kores-dashboard
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: ADMIN_EMAIL
+        value: admin@kores.com
+      - key: ADMIN_NAME
+        value: KORES Administrator
+      - key: ADMIN_PASSWORD
+        sync: false
+
+  - type: web
+    name: kores-dashboard
+    runtime: static
+    buildCommand: cd kores-dashboard && npm ci && npm run build
+    staticPublishPath: kores-dashboard/dist
+    envVars:
+      - key: VITE_API_URL
+        fromService:
+          type: web
+          name: kores-api
+          envVarKey: RENDER_EXTERNAL_URL

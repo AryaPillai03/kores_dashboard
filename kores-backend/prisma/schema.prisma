@@ -1,0 +1,155 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  EMPLOYEE
+  CLIENT
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         UserRole @default(EMPLOYEE)
+  clientId     String?  @db.Uuid
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  client       Client?  @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  datasets     Dataset[]
+  exclusions  ShipmentExclusion[]
+  importLogs   ImportLog[]
+  assignedShipments ShipmentClientAssignment[] @relation("AssignedShipments")
+  auditLogs    AdminAuditLog[]
+  @@index([clientId])
+  @@map("users")
+}
+
+model Client {
+  id            String   @id @default(uuid()) @db.Uuid
+  companyName   String
+  contactPerson String?
+  contactEmail  String?
+  phone         String?
+  address       String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  users         User[]
+  assignments   ShipmentClientAssignment[]
+  @@index([companyName])
+  @@map("clients")
+}
+
+model Dataset {
+  id          String      @id @default(uuid()) @db.Uuid
+  fileName    String
+  recordCount Int         @default(0)
+  destinations Json       @default("[]")
+  uploadedById String     @db.Uuid
+  createdAt   DateTime    @default(now())
+  uploadedBy  User        @relation(fields: [uploadedById], references: [id])
+  shipments   Shipment[]
+  importLog   ImportLog?
+  @@index([createdAt])
+  @@map("datasets")
+}
+
+model Shipment {
+  id              String   @id @default(uuid()) @db.Uuid
+  datasetId       String   @db.Uuid
+  sourceRecordId  String?
+  containerNumber String?
+  billOfLading    String?
+  invoiceNumber   String?
+  consignee       String?
+  carrier         String?
+  destination     String?
+  status          String
+  isExcluded      Boolean  @default(false)
+  isOver65Days    Boolean  @default(false)
+  legBtoB1Days    Int?
+  portOfLoading   String?
+  portOfDischarge String?
+  pickupDate      DateTime?
+  etd             DateTime?
+  actualSailingDate DateTime?
+  etaPort         DateTime?
+  deliveryDate    DateTime?
+  data            Json
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  dataset         Dataset  @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  exclusion       ShipmentExclusion?
+  assignments     ShipmentClientAssignment[]
+  @@index([datasetId])
+  @@index([containerNumber])
+  @@index([destination])
+  @@index([status])
+  @@index([etaPort])
+  @@map("shipments")
+}
+
+model ShipmentClientAssignment {
+  id           String   @id @default(uuid()) @db.Uuid
+  shipmentId   String   @db.Uuid
+  clientId     String   @db.Uuid
+  assignedById String   @db.Uuid
+  assignedAt   DateTime @default(now())
+  shipment     Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  client       Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  assignedBy   User     @relation("AssignedShipments", fields: [assignedById], references: [id], onDelete: Restrict)
+  @@unique([shipmentId, clientId])
+  @@index([clientId, assignedAt])
+  @@map("shipment_client_assignments")
+}
+
+model ShipmentExclusion {
+  id         String   @id @default(uuid()) @db.Uuid
+  shipmentId String   @unique @db.Uuid
+  userId     String   @db.Uuid
+  reason     String?
+  createdAt  DateTime @default(now())
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id])
+  @@map("shipment_exclusions")
+}
+
+model ImportLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  datasetId      String   @unique @db.Uuid
+  totalRecords   Int
+  validRecords   Int
+  missingContainer Int    @default(0)
+  duplicates     Int      @default(0)
+  invalidDates   Int      @default(0)
+  incomplete     Int      @default(0)
+  uploadedById   String?  @db.Uuid
+  warnings       Json     @default("[]")
+  createdAt      DateTime @default(now())
+  dataset        Dataset  @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  uploadedBy     User?    @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  @@map("import_logs")
+}
+
+model AdminAuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @db.Uuid
+  action     String
+  entityType String
+  entityId   String?
+  details    Json     @default("{}")
+  createdAt  DateTime @default(now())
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId])
+  @@map("admin_audit_logs")
+}
